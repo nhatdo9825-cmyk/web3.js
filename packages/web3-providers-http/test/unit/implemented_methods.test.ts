@@ -23,7 +23,7 @@ jest.setMock('cross-fetch', fetchMock);
 /* eslint-disable-next-line import/first */
 import { Web3APIPayload, EthExecutionAPI } from 'web3-types';
 /* eslint-disable-next-line import/first */
-import { ResponseError } from 'web3-errors';
+import { ConnectionTimeoutError, ResponseError } from 'web3-errors';
 /* eslint-disable-next-line import/first */
 import HttpProvider from '../../src/index';
 /* eslint-disable-next-line import/first */
@@ -53,15 +53,64 @@ describe('HttpProvider - implemented methods', () => {
 		it('should return expected response', async () => {
 			fetchMock.mockResponseOnce(JSON.stringify(mockGetBalanceResponse));
 
-			expect(await httpProvider.request(jsonRpcPayload)).toStrictEqual(
-				mockGetBalanceResponse,
-			);
+			expect(await httpProvider.request(jsonRpcPayload)).toStrictEqual(mockGetBalanceResponse);
 		});
 
 		it('should return ResponseError', async () => {
 			fetchMock.mockResponseOnce(JSON.stringify(mockGetBalanceResponse), { status: 400 });
 
 			await expect(httpProvider.request(jsonRpcPayload)).rejects.toThrow(ResponseError);
+		});
+
+		it('should return expected response when request completes before timeout', async () => {
+			fetchMock.mockResponseOnce(
+				async () =>
+					new Promise(resolve => {
+						setTimeout(() => resolve(JSON.stringify(mockGetBalanceResponse)), 10);
+					}),
+			);
+
+			const providerWithTimeout = new HttpProvider('http://localhost:8545', {
+				timeout: 100,
+			});
+
+			await expect(providerWithTimeout.request(jsonRpcPayload)).resolves.toStrictEqual(
+				mockGetBalanceResponse,
+			);
+		});
+
+		it('should throw ConnectionTimeoutError when request exceeds timeout', async () => {
+			fetchMock.mockResponseOnce(
+				async () =>
+					new Promise(resolve => {
+						setTimeout(() => resolve(JSON.stringify(mockGetBalanceResponse)), 100);
+					}),
+			);
+
+			const providerWithTimeout = new HttpProvider('http://localhost:8545', {
+				timeout: 10,
+			});
+
+			await expect(providerWithTimeout.request(jsonRpcPayload)).rejects.toThrow(
+				ConnectionTimeoutError,
+			);
+		});
+
+		it('should support immediate timeout', async () => {
+			fetchMock.mockResponseOnce(
+				async () =>
+					new Promise(resolve => {
+						setTimeout(() => resolve(JSON.stringify(mockGetBalanceResponse)), 10);
+					}),
+			);
+
+			const providerWithTimeout = new HttpProvider('http://localhost:8545', {
+				timeout: 0,
+			});
+
+			await expect(providerWithTimeout.request(jsonRpcPayload)).rejects.toThrow(
+				ConnectionTimeoutError,
+			);
 		});
 	});
 });
